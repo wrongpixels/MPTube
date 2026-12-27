@@ -68,7 +68,7 @@ func TestProductionRunDownloadProgressAndChrome(t *testing.T) {
 	var view View
 	var sawMid, saw100, sawSpeed bool
 	var last Chrome
-	err = runDownload(ctx, tools, srv.URL+"/tone.wav", tmpl, func(line string) {
+	err = runDownload(ctx, tools, srv.URL+"/tone.wav", tmpl, "", func(line string) {
 		var ch Chrome
 		view, ch = Step(view, line)
 		if !ch.Changed {

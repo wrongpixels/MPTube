@@ -25,10 +25,12 @@ import (
 	"youtubemp3/internal/infocache"
 	"youtubemp3/internal/metadata"
 	"youtubemp3/internal/preview"
+	"youtubemp3/internal/previewpop"
 	"youtubemp3/internal/reveal"
 	"youtubemp3/internal/sanitize"
 	"youtubemp3/internal/settings"
 	"youtubemp3/internal/tools"
+	"youtubemp3/internal/trim"
 	"youtubemp3/internal/uistate"
 	"youtubemp3/internal/yturl"
 )
@@ -77,7 +79,27 @@ type App struct {
 	browseSB   *styledButton
 	retrySB    *styledButton
 	downloadSB *styledButton
+	trimSB     *styledButton
+	themeSB    *styledButton
 	revealSB   *styledButton
+
+	headerBox   *walk.Composite
+	urlCard     *walk.Composite
+	previewCard *walk.Composite
+	thumbWell   *walk.Composite
+	nameRow     *walk.Composite
+	folderRow   *walk.Composite
+	actionRow   *walk.Composite
+	extLabel    *walk.TextLabel
+	pageBrush   *walk.SolidColorBrush
+	cardBrush   *walk.SolidColorBrush
+	wellBrush   *walk.SolidColorBrush
+
+	seconds   int
+	clipOn    bool
+	clipStart int
+	clipEnd   int
+	trimStop  chan struct{}
 
 	footer          uistate.Footer
 	lastPaintLog    time.Time
@@ -154,11 +176,15 @@ func (a *App) initStore() error {
 }
 
 func (a *App) buildUI() error {
+	setDarkUI(a.current.Theme == "dark")
 	a.pasteSB = a.makeButton("paste", iconPaste, styleSecondary, a.onPaste)
 	a.browseSB = a.makeButton("folder.browse", iconFolder, styleSecondary, a.onBrowse)
 	a.retrySB = a.makeButton("retry", iconRetry, styleSecondary, a.onRetry)
 	a.downloadSB = a.makeButton("download", iconDownload, stylePrimary, a.onDownload)
 	a.downloadSB.canClick = a.downloadEnabled
+	a.trimSB = a.makeButton("trim", iconNone, styleSecondary, a.onTrim)
+	a.trimSB.canClick = a.trimEnabled
+	a.themeSB = a.makeButton(a.themeKey(), iconNone, styleSecondary, a.onTheme)
 	a.revealSB = a.makeButton("reveal", iconFolder, styleSecondary, a.onReveal)
 	a.titleClip = clipLabel{color: colorText, backdrop: colorCard, lines: 2}
 	a.statusClip = clipLabel{color: colorMuted, backdrop: colorPage}
@@ -177,6 +203,7 @@ func (a *App) buildUI() error {
 		Layout:     VBox{Margins: Margins{Left: pagePadL, Top: pagePadT, Right: pagePadR, Bottom: pagePadB}, Spacing: pageGap},
 		Children: []Widget{
 			Composite{
+				AssignTo:   &a.headerBox,
 				Layout:     HBox{MarginsZero: true, Spacing: 10},
 				Background: bg,
 				MinSize:    Size{Height: headerH},
@@ -193,6 +220,7 @@ func (a *App) buildUI() error {
 						TextColor: colorText(),
 					},
 					HSpacer{},
+					chromeBtn(a.themeSB, btnThemeW),
 					ComboBox{
 						AssignTo:              &a.langCombo,
 						Model:                 []string{"EN", "ES"},
@@ -203,6 +231,7 @@ func (a *App) buildUI() error {
 				},
 			},
 			Composite{
+				AssignTo:   &a.urlCard,
 				Background: card,
 				Layout:     HBox{Margins: Margins{Left: cardPad, Top: 8, Right: cardPad, Bottom: 8}, Spacing: 10},
 				MinSize:    Size{Height: urlCardH},
@@ -219,12 +248,14 @@ func (a *App) buildUI() error {
 				},
 			},
 			Composite{
+				AssignTo:   &a.previewCard,
 				Background: card,
 				MinSize:    Size{Height: previewH},
 				MaxSize:    Size{Height: previewH},
 				Layout:     Grid{Columns: 2, Spacing: 14, Alignment: AlignHNearVNear, Margins: Margins{Left: cardPad, Top: cardPad, Right: cardPad, Bottom: cardPad}},
 				Children: []Widget{
 					Composite{
+						AssignTo:   &a.thumbWell,
 						Column:     0,
 						Background: well,
 						MinSize:    Size{Width: thumbW, Height: thumbH},
@@ -280,6 +311,7 @@ func (a *App) buildUI() error {
 				},
 			},
 			Composite{
+				AssignTo:   &a.nameRow,
 				Layout:     Grid{Columns: 3, Spacing: 10, Alignment: AlignHNearVCenter, MarginsZero: true},
 				Background: bg,
 				MinSize:    Size{Height: btnH},
@@ -301,12 +333,13 @@ func (a *App) buildUI() error {
 						MaxSize: Size{Width: 36, Height: btnH},
 						Layout:  HBox{MarginsZero: true, Alignment: AlignHNearVCenter},
 						Children: []Widget{
-							TextLabel{Text: ".mp3", Alignment: AlignHNearVCenter, TextColor: colorMuted()},
+							TextLabel{AssignTo: &a.extLabel, Text: ".mp3", Alignment: AlignHNearVCenter, TextColor: colorMuted()},
 						},
 					},
 				},
 			},
 			Composite{
+				AssignTo:   &a.folderRow,
 				Layout:     Grid{Columns: 3, Spacing: 10, Alignment: AlignHNearVCenter, MarginsZero: true},
 				Background: bg,
 				MinSize:    Size{Height: btnH},
@@ -342,12 +375,14 @@ func (a *App) buildUI() error {
 				},
 			},
 			Composite{
+				AssignTo:   &a.actionRow,
 				Layout:     HBox{MarginsZero: true, Spacing: 10},
 				Background: bg,
 				MinSize:    Size{Height: btnH},
 				MaxSize:    Size{Height: btnH},
 				Children: []Widget{
 					HSpacer{},
+					chromeBtn(a.trimSB, btnTrimW),
 					chromeBtn(a.downloadSB, btnDownloadW),
 				},
 			},
@@ -487,7 +522,7 @@ func (a *App) wireChromeButtons() {
 		a.retrySB.backdrop = colorCard()
 		a.retrySB.wire()
 	}
-	for _, b := range []*styledButton{a.browseSB, a.downloadSB, a.revealSB} {
+	for _, b := range []*styledButton{a.browseSB, a.downloadSB, a.trimSB, a.themeSB, a.revealSB} {
 		if b != nil {
 			b.backdrop = colorPage()
 			b.wire()
@@ -508,6 +543,222 @@ func (a *App) downloadEnabled() bool {
 	}
 	cleaned, ok := yturl.ReadyForFetch(raw)
 	return ok && a.gate.MatchesURL(cleaned)
+}
+
+func (a *App) trimEnabled() bool {
+	return a.downloadEnabled() && a.seconds > 1
+}
+
+func (a *App) themeKey() string {
+	if a.current.Theme == "dark" {
+		return "theme.toLight"
+	}
+	return "theme.toDark"
+}
+
+func (a *App) stopTrim() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.trimStop != nil {
+		close(a.trimStop)
+		a.trimStop = nil
+	}
+}
+
+func (a *App) beginTrim() chan struct{} {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.trimStop != nil {
+		close(a.trimStop)
+	}
+	stop := make(chan struct{})
+	a.trimStop = stop
+	return stop
+}
+
+func (a *App) onTheme() {
+	if a.current.Theme == "dark" {
+		a.current.Theme = ""
+	} else {
+		a.current.Theme = "dark"
+	}
+	setDarkUI(a.current.Theme == "dark")
+	_ = a.store.Save(a.current)
+	a.applyChromeTheme()
+	a.applyTranslations()
+}
+
+func (a *App) applyChromeTheme() {
+	page, err := walk.NewSolidColorBrush(colorPage())
+	if err != nil {
+		return
+	}
+	card, err := walk.NewSolidColorBrush(colorCard())
+	if err != nil {
+		page.Dispose()
+		return
+	}
+	well, err := walk.NewSolidColorBrush(colorThumbWell())
+	if err != nil {
+		page.Dispose()
+		card.Dispose()
+		return
+	}
+	oldPage, oldCard, oldWell := a.pageBrush, a.cardBrush, a.wellBrush
+	a.pageBrush = page
+	a.cardBrush = card
+	a.wellBrush = well
+	if a.mw != nil {
+		a.mw.SetBackground(page)
+	}
+	for _, box := range []*walk.Composite{a.headerBox, a.nameRow, a.folderRow, a.actionRow} {
+		if box != nil {
+			box.SetBackground(page)
+		}
+	}
+	for _, box := range []*walk.Composite{a.urlCard, a.previewCard} {
+		if box != nil {
+			box.SetBackground(card)
+		}
+	}
+	if a.thumbWell != nil {
+		a.thumbWell.SetBackground(well)
+	}
+	if oldPage != nil {
+		oldPage.Dispose()
+	}
+	if oldCard != nil {
+		oldCard.Dispose()
+	}
+	if oldWell != nil {
+		oldWell.Dispose()
+	}
+	if a.headingLabel != nil {
+		a.headingLabel.SetTextColor(colorText())
+	}
+	if a.durationLabel != nil {
+		a.durationLabel.SetTextColor(colorMuted())
+	}
+	if a.fileLabel != nil {
+		a.fileLabel.SetTextColor(colorLabel())
+	}
+	if a.folderLabel != nil {
+		a.folderLabel.SetTextColor(colorLabel())
+	}
+	if a.extLabel != nil {
+		a.extLabel.SetTextColor(colorMuted())
+	}
+	a.wireChromeButtons()
+	for _, b := range []*styledButton{a.pasteSB, a.browseSB, a.retrySB, a.downloadSB, a.trimSB, a.themeSB, a.revealSB} {
+		if b != nil {
+			b.invalidate()
+		}
+	}
+	if a.titleClip.widget != nil {
+		a.titleClip.widget.Invalidate()
+	}
+	if a.statusClip.widget != nil {
+		a.statusClip.widget.Invalidate()
+	}
+	if a.pathClip.widget != nil {
+		a.pathClip.widget.Invalidate()
+	}
+	if a.progress != nil {
+		a.progress.Invalidate()
+	}
+	if a.thumbWidget != nil {
+		a.thumbWidget.Invalidate()
+	}
+}
+
+func (a *App) onTrim() {
+	if !a.trimEnabled() {
+		return
+	}
+	fetched, ok := a.gate.Snapshot()
+	if !ok || a.seconds < 2 {
+		return
+	}
+	stop := a.beginTrim()
+	seconds := a.seconds
+	lang := a.lang
+	videoURL := fetched.SourceURL
+	go a.openTrim(stop, seconds, lang, videoURL)
+}
+
+func (a *App) openTrim(stop chan struct{}, seconds int, lang, videoURL string) {
+	labels := previewpop.Labels{
+		Title:  i18n.T(lang, "trim"),
+		Hint:   i18n.T(lang, "trim.hint"),
+		Play:   i18n.T(lang, "trim.play"),
+		Pause:  i18n.T(lang, "trim.pause"),
+		Start:  i18n.T(lang, "trim.start"),
+		End:    i18n.T(lang, "trim.end"),
+		Use:    i18n.T(lang, "trim.use"),
+		Whole:  i18n.T(lang, "trim.whole"),
+		Failed: i18n.T(lang, "trim.failed"),
+	}
+	page, err := previewpop.Start(seconds, labels)
+	if err != nil {
+		a.ui(func() { a.noteStatus(i18n.T(lang, "trim.failed")) })
+		return
+	}
+	defer page.Close()
+	cmd, err := previewpop.Open(page.URL())
+	if err != nil {
+		a.ui(func() { a.noteStatus(i18n.T(lang, "trim.failed")) })
+		return
+	}
+	go func() {
+		_ = cmd.Wait()
+	}()
+	go func() {
+		<-stop
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
+	}()
+	go func() {
+		tp, err := a.ensureTools()
+		if err != nil {
+			return
+		}
+		dt := download.Tools{Ytdlp: tp.Ytdlp, FFmpegDir: tp.FFmpegDir, Deno: tp.Deno}
+		url, err := download.PreviewMediaURL(context.Background(), dt, videoURL)
+		if err != nil {
+			return
+		}
+		page.SetMedia(url)
+	}()
+	choice, err := page.Wait(stop)
+	if err != nil {
+		return
+	}
+	a.ui(func() {
+		current, ok := a.gate.Snapshot()
+		if !ok || current.SourceURL != videoURL || a.seconds != seconds {
+			return
+		}
+		if choice.Abandon {
+			return
+		}
+		if choice.Whole || choice.End <= choice.Start {
+			a.clipOn = false
+			a.noteStatus(i18n.T(lang, "trim.whole"))
+			return
+		}
+		section, ok := trim.Section(choice.Start, choice.End, seconds)
+		if !ok {
+			a.clipOn = false
+			a.noteStatus(i18n.T(lang, "trim.whole"))
+			return
+		}
+		a.clipOn = true
+		a.clipStart = choice.Start
+		a.clipEnd = choice.End
+		_ = section
+		a.noteStatus(i18n.Format(lang, "trim.kept", metadata.FormatDuration(float64(choice.Start)), metadata.FormatDuration(float64(choice.End))))
+	})
 }
 
 func (a *App) onLanguageChanged() {
@@ -550,6 +801,13 @@ func (a *App) applyTranslations() {
 	a.browseSB.invalidate()
 	a.retrySB.invalidate()
 	a.downloadSB.invalidate()
+	if a.trimSB != nil {
+		a.trimSB.invalidate()
+	}
+	if a.themeSB != nil {
+		a.themeSB.key = a.themeKey()
+		a.themeSB.invalidate()
+	}
 	if a.revealSB != nil {
 		a.revealSB.invalidate()
 	}
@@ -866,9 +1124,15 @@ func (a *App) onDownload() {
 
 	a.lastSavedPath = ""
 	a.refreshActions()
+	section := ""
+	if a.clipOn {
+		if value, ok := trim.Section(a.clipStart, a.clipEnd, a.seconds); ok {
+			section = value
+		}
+	}
 	go func() {
 		defer a.finishIfCurrent(id)
-		a.runSave(ctx, fetched, userName, folder)
+		a.runSave(ctx, fetched, userName, folder, section)
 	}()
 }
 
@@ -900,13 +1164,16 @@ func (a *App) runFetch(ctx context.Context, seq uint64, videoURL string) {
 		thumbURL = used
 	}
 	dur := ""
+	seconds := 0
 	if info.HasDur {
 		dur = metadata.FormatDuration(info.Duration)
+		seconds = int(info.Duration)
 	}
 	fetched := metadata.Fetched{
 		SourceURL:   videoURL,
 		Title:       info.Title,
 		Duration:    dur,
+		Seconds:     seconds,
 		DefaultName: metadata.DefaultFilename(info.Title),
 		ThumbURL:    thumbURL,
 	}
@@ -933,7 +1200,7 @@ func (a *App) finishPreviewErr(ctx context.Context, seq uint64) {
 	})
 }
 
-func (a *App) runSave(ctx context.Context, fetched metadata.Fetched, userName, folder string) {
+func (a *App) runSave(ctx context.Context, fetched metadata.Fetched, userName, folder, section string) {
 	diaglog.Start(appVersion)
 	if id, ok := yturl.VideoID(fetched.SourceURL); ok {
 		res := infocache.SavedResult(id)
@@ -979,7 +1246,7 @@ func (a *App) runSave(ctx context.Context, fetched metadata.Fetched, userName, f
 	diaglog.Tool("yt-dlp", download.YtdlpVersion(ctx, dt.Ytdlp))
 	infoJSON := a.startSaveFooter(fetched.SourceURL)
 	var prog download.View
-	err = download.RunDownloadMaybeInfo(ctx, dt, fetched.SourceURL, infoJSON, tmpl, func(line string) {
+	err = download.RunDownloadMaybeInfoRange(ctx, dt, fetched.SourceURL, infoJSON, tmpl, section, func(line string) {
 		nextView, nextFooter, ch := download.ApplyFooter(prog, a.currentFooter(), line, a.lang)
 		if !ch.Changed {
 			return
@@ -1049,8 +1316,11 @@ func (a *App) ensureTools() (tools.Paths, error) {
 }
 
 func (a *App) applyFetched(fetched metadata.Fetched, img image.Image) {
+	a.stopTrim()
 	a.previewState = previewReady
 	a.lastDuration = fetched.Duration
+	a.seconds = fetched.Seconds
+	a.clipOn = false
 	if true {
 		a.setTitleText(fetched.Title)
 	}
@@ -1069,8 +1339,11 @@ func (a *App) applyFetched(fetched metadata.Fetched, img image.Image) {
 }
 
 func (a *App) showHint(clearName bool) {
+	a.stopTrim()
 	a.previewState = previewHint
 	a.lastDuration = ""
+	a.seconds = 0
+	a.clipOn = false
 	if true {
 		a.setTitleText(a.t("preview.hint"))
 	}
@@ -1183,6 +1456,9 @@ func (a *App) refreshActions() {
 		a.langCombo.SetEnabled(editable)
 	}
 	a.downloadSB.invalidate()
+	if a.trimSB != nil {
+		a.trimSB.invalidate()
+	}
 }
 
 func (a *App) currentFooter() uistate.Footer {

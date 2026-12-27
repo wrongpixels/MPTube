@@ -39,6 +39,8 @@ const (
 	btnBrowseW   = uidim.BrowseWidth
 	btnCancelW   = uidim.CancelWidth
 	btnDownloadW = uidim.DownloadWidth
+	btnTrimW     = uidim.TrimWidth
+	btnThemeW    = uidim.ThemeWidth
 	btnRetryW    = uidim.RetryWidth
 	btnRevealW   = uidim.RevealWidth
 
@@ -50,24 +52,114 @@ const (
 	footerTextH    = uidim.FooterStatusHeight
 )
 
-func colorPage() walk.Color      { return walk.RGB(243, 244, 246) }
-func colorCard() walk.Color      { return walk.RGB(255, 255, 255) }
-func colorText() walk.Color      { return walk.RGB(31, 36, 46) }
-func colorMuted() walk.Color     { return walk.RGB(107, 114, 128) }
-func colorLabel() walk.Color     { return walk.RGB(75, 85, 99) }
-func colorBorder() walk.Color    { return walk.RGB(209, 213, 219) } // #D1D5DB
-func colorPrimary() walk.Color   { return walk.RGB(37, 99, 235) }
-func colorPriHover() walk.Color  { return walk.RGB(29, 88, 226) }
-func colorPriDown() walk.Color   { return walk.RGB(29, 78, 216) }
-func colorPriOff() walk.Color    { return walk.RGB(186, 193, 206) }
-func colorSec() walk.Color       { return walk.RGB(255, 255, 255) }
-func colorSecHover() walk.Color  { return walk.RGB(243, 244, 246) }
-func colorSecDown() walk.Color   { return walk.RGB(229, 231, 235) }
-func colorSecOff() walk.Color    { return walk.RGB(243, 244, 246) }
-func colorThumbWell() walk.Color { return walk.RGB(31, 41, 55) }
-func colorTrack() walk.Color     { return walk.RGB(226, 232, 240) }
-func colorWhite() walk.Color     { return walk.RGB(255, 255, 255) }
-func colorFocus() walk.Color     { return walk.RGB(29, 78, 216) }
+// darkUI is the uTube-like window. Custom paints read it, so a toggle only has to invalidate.
+var darkUI bool
+
+func setDarkUI(on bool) { darkUI = on }
+
+func colorPage() walk.Color {
+	if darkUI {
+		return walk.RGB(15, 15, 15)
+	}
+	return walk.RGB(243, 244, 246)
+}
+func colorCard() walk.Color {
+	if darkUI {
+		return walk.RGB(39, 39, 39)
+	}
+	return walk.RGB(255, 255, 255)
+}
+func colorText() walk.Color {
+	if darkUI {
+		return walk.RGB(241, 241, 241)
+	}
+	return walk.RGB(31, 36, 46)
+}
+func colorMuted() walk.Color {
+	if darkUI {
+		return walk.RGB(170, 170, 170)
+	}
+	return walk.RGB(107, 114, 128)
+}
+func colorLabel() walk.Color {
+	if darkUI {
+		return walk.RGB(170, 170, 170)
+	}
+	return walk.RGB(75, 85, 99)
+}
+func colorBorder() walk.Color {
+	if darkUI {
+		return walk.RGB(63, 63, 63)
+	}
+	return walk.RGB(209, 213, 219)
+}
+func colorPrimary() walk.Color {
+	if darkUI {
+		return walk.RGB(255, 78, 69)
+	}
+	return walk.RGB(37, 99, 235)
+}
+func colorPriHover() walk.Color {
+	if darkUI {
+		return walk.RGB(255, 106, 99)
+	}
+	return walk.RGB(29, 88, 226)
+}
+func colorPriDown() walk.Color {
+	if darkUI {
+		return walk.RGB(224, 60, 52)
+	}
+	return walk.RGB(29, 78, 216)
+}
+func colorPriOff() walk.Color {
+	if darkUI {
+		return walk.RGB(90, 90, 90)
+	}
+	return walk.RGB(186, 193, 206)
+}
+func colorSec() walk.Color {
+	if darkUI {
+		return walk.RGB(39, 39, 39)
+	}
+	return walk.RGB(255, 255, 255)
+}
+func colorSecHover() walk.Color {
+	if darkUI {
+		return walk.RGB(61, 61, 61)
+	}
+	return walk.RGB(243, 244, 246)
+}
+func colorSecDown() walk.Color {
+	if darkUI {
+		return walk.RGB(48, 48, 48)
+	}
+	return walk.RGB(229, 231, 235)
+}
+func colorSecOff() walk.Color {
+	if darkUI {
+		return walk.RGB(32, 32, 32)
+	}
+	return walk.RGB(243, 244, 246)
+}
+func colorThumbWell() walk.Color {
+	if darkUI {
+		return walk.RGB(15, 15, 15)
+	}
+	return walk.RGB(31, 41, 55)
+}
+func colorTrack() walk.Color {
+	if darkUI {
+		return walk.RGB(61, 61, 61)
+	}
+	return walk.RGB(226, 232, 240)
+}
+func colorWhite() walk.Color { return walk.RGB(255, 255, 255) }
+func colorFocus() walk.Color {
+	if darkUI {
+		return walk.RGB(255, 78, 69)
+	}
+	return walk.RGB(29, 78, 216)
+}
 
 type btnStyle int
 

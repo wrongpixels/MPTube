@@ -24,6 +24,8 @@ type Settings struct {
 	OutputFolder  string   `json:"output_folder"`
 	RecentFolders []string `json:"recent_folders"`
 	Language      string   `json:"language,omitempty"`
+	// Theme is "dark" or empty. Empty is the light window this app shipped with.
+	Theme string `json:"theme,omitempty"`
 }
 
 type Store struct {
@@ -50,6 +52,9 @@ func (s *Store) Load() (Settings, error) {
 		return Settings{}, err
 	}
 	out.RecentFolders = sanitizeRecentList(out.RecentFolders)
+	if out.Theme != "dark" {
+		out.Theme = ""
+	}
 	if strings.TrimSpace(out.OutputFolder) != "" {
 		out.RecentFolders = EnsureContained(out.RecentFolders, out.OutputFolder)
 	}
