@@ -99,6 +99,7 @@ func RunDownloadMaybeInfo(ctx context.Context, t Tools, videoURL, infoJSON, outp
 			if id, ok := yturl.VideoID(videoURL); ok {
 				infocache.Remove(id)
 			}
+			clearJobDir(outputTemplate)
 		}
 	}
 	return RunDownload(ctx, t, videoURL, outputTemplate, onLine)
@@ -118,6 +119,7 @@ func RunDownloadMaybeInfoRange(ctx context.Context, t Tools, videoURL, infoJSON,
 			if id, ok := yturl.VideoID(videoURL); ok {
 				infocache.Remove(id)
 			}
+			clearJobDir(outputTemplate)
 		}
 	}
 	if _, err := yturl.Validate(videoURL); err != nil {

@@ -14,7 +14,8 @@ Windows 10 or later, 64-bit. Grab it from the [Releases](https://github.com/wron
 - Best available audio, saved as MP3 (lossy, and it does not pull down a whole video just to get the sound)
 - Auto-numbered file names if one already exists (`Title (1).mp3`, `Title (2).mp3`, …)
 - Remembers recent folders, language (English / Spanish) and the light or dark window
-- **Trim** stays in this window. It plays the 360p file and draws the waveform by reading the audio from the start of the file, not from what you have already listened to. The MP3 can be only that part
+- **Trim** stays in this window. It plays the 360p file and draws the waveform by reading the audio from the start of the file, not from what you have already listened to. The MP3 can be only that part, and it is cut again after the download so the markers are where you put them
+- **Updates itself.** On launch it asks GitHub for the newest release; a newer one is downloaded, checked against the release's `SHA256SUMS.txt`, swapped in and the app restarts. **Update** in the title bar asks on demand and says what it found. Nothing is installed: the old exe is renamed aside and deleted at the next start
 - **Paste** only reads the clipboard when you click it. Playlist and tracking junk is dropped. A playlist with no video is left alone
 - After the file is written, **Show in folder** opens Explorer with that MP3 selected
 
@@ -41,6 +42,18 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-H windowsgui -s -w" 
 ```
 
 `scripts/build.sh` runs that command. The Windows manifest and icon are embedded from `cmd/youtubemp3/rsrc_windows_amd64.syso` when that file is present.
+
+## Releases
+
+A release is a tag `v<version>`, and `<version>` has to be the `appVersion` in `cmd/youtubemp3/main.go`: that
+string is what a running copy compares the tag against, so a tag that does not match it would be a release
+nobody ever updates to. `.github/workflows/release.yml` runs the tests on the tag, boots the build, fails if
+the two disagree, and publishes `MPTube-v<version>.exe` with a `SHA256SUMS.txt` beside it. The app reads
+`releases/latest`, so a release published any other way is invisible to it.
+
+```
+git tag v1.1.0 && git push origin v1.1.0
+```
 
 ## Personal use
 

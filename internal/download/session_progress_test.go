@@ -104,6 +104,11 @@ func TestRunLoggedKeepsStdoutProgressDespiteStderrNoise(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("python3 required")
 	}
+	// On Windows `python3` can be the Microsoft Store alias, which exists on PATH and runs nothing: ask it
+	// for its version rather than trust the lookup.
+	if err := exec.Command("python3", "-c", "pass").Run(); err != nil {
+		t.Skip("python3 does not run here")
+	}
 	dir := t.TempDir()
 	script := filepath.Join(dir, "noisy.py")
 	body := "import sys, time, threading\n" +

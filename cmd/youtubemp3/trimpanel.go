@@ -142,11 +142,11 @@ func (a *App) onTrim() {
 	a.chromium.Resize()
 	_ = a.chromium.Show()
 
-	go a.fillTrim(stop, page, videoURL)
+	go a.fillTrim(stop, page, videoURL, seconds)
 	go a.awaitTrim(stop, page, seconds, lang, videoURL)
 }
 
-func (a *App) fillTrim(stop chan struct{}, page *previewhost.Server, videoURL string) {
+func (a *App) fillTrim(stop chan struct{}, page *previewhost.Server, videoURL string, seconds int) {
 	tp, err := a.ensureTools()
 	if err != nil {
 		page.SetWave(nil, true)
@@ -167,7 +167,7 @@ func (a *App) fillTrim(stop chan struct{}, page *previewhost.Server, videoURL st
 		page.SetWave(nil, true)
 		return
 	}
-	if err := previewhost.RunWave(ctx, tp.FFmpeg, audio, func(cols []float32, done bool) {
+	if err := previewhost.RunWave(ctx, tp.FFmpeg, audio, previewhost.PerColumn(seconds), func(cols []float32, done bool) {
 		select {
 		case <-stop:
 			return

@@ -38,7 +38,7 @@ import (
 
 const (
 	appName    = "YouTube MP3 Saver"
-	appVersion = "13.0.0"
+	appVersion = "1.1.0"
 )
 
 type appMode int
@@ -83,6 +83,7 @@ type App struct {
 	trimSB     *styledButton
 	themeSB    *styledButton
 	revealSB   *styledButton
+	updateSB   *styledButton
 
 	headerBox   *walk.Composite
 	urlCard     *walk.Composite
@@ -189,6 +190,7 @@ func (a *App) buildUI() error {
 	a.trimSB = a.makeButton("trim", iconNone, styleSecondary, a.onTrim)
 	a.trimSB.canClick = a.trimEnabled
 	a.themeSB = a.makeButton(a.themeKey(), iconNone, styleSecondary, a.onTheme)
+	a.updateSB = a.makeButton("update.check", iconNone, styleSecondary, a.onCheckUpdate)
 	a.revealSB = a.makeButton("reveal", iconFolder, styleSecondary, a.onReveal)
 	a.titleClip = clipLabel{color: colorText, backdrop: colorCard, lines: 2}
 	a.statusClip = clipLabel{color: colorMuted, backdrop: colorPage}
@@ -224,6 +226,7 @@ func (a *App) buildUI() error {
 						TextColor: colorText(),
 					},
 					HSpacer{},
+					chromeBtn(a.updateSB, btnUpdateW),
 					chromeBtn(a.themeSB, btnThemeW),
 					ComboBox{
 						AssignTo:              &a.langCombo,
@@ -483,6 +486,7 @@ func (a *App) buildUI() error {
 		}
 	}
 	a.refreshActions()
+	a.setUpdates()
 	a.mw.Run()
 	return nil
 }
@@ -533,7 +537,7 @@ func (a *App) wireChromeButtons() {
 		a.retrySB.backdrop = colorCard()
 		a.retrySB.wire()
 	}
-	for _, b := range []*styledButton{a.browseSB, a.downloadSB, a.trimSB, a.themeSB, a.revealSB} {
+	for _, b := range []*styledButton{a.browseSB, a.downloadSB, a.trimSB, a.themeSB, a.revealSB, a.updateSB} {
 		if b != nil {
 			b.backdrop = colorPage()
 			b.wire()
@@ -636,7 +640,7 @@ func (a *App) applyChromeTheme() {
 		a.extLabel.SetTextColor(colorMuted())
 	}
 	a.wireChromeButtons()
-	for _, b := range []*styledButton{a.pasteSB, a.browseSB, a.retrySB, a.downloadSB, a.trimSB, a.themeSB, a.revealSB} {
+	for _, b := range []*styledButton{a.pasteSB, a.browseSB, a.retrySB, a.downloadSB, a.trimSB, a.themeSB, a.revealSB, a.updateSB} {
 		if b != nil {
 			b.invalidate()
 		}
@@ -704,6 +708,9 @@ func (a *App) applyTranslations() {
 	if a.themeSB != nil {
 		a.themeSB.key = a.themeKey()
 		a.themeSB.invalidate()
+	}
+	if a.updateSB != nil {
+		a.updateSB.invalidate()
 	}
 	if a.revealSB != nil {
 		a.revealSB.invalidate()
@@ -1022,14 +1029,16 @@ func (a *App) onDownload() {
 	a.lastSavedPath = ""
 	a.refreshActions()
 	section := ""
+	clipStart, clipEnd := 0, 0
 	if a.clipOn {
 		if value, ok := trim.Section(a.clipStart, a.clipEnd, a.seconds); ok {
 			section = value
+			clipStart, clipEnd = a.clipStart, a.clipEnd
 		}
 	}
 	go func() {
 		defer a.finishIfCurrent(id)
-		a.runSave(ctx, fetched, userName, folder, section)
+		a.runSave(ctx, fetched, userName, folder, section, clipStart, clipEnd)
 	}()
 }
 
@@ -1097,7 +1106,7 @@ func (a *App) finishPreviewErr(ctx context.Context, seq uint64) {
 	})
 }
 
-func (a *App) runSave(ctx context.Context, fetched metadata.Fetched, userName, folder, section string) {
+func (a *App) runSave(ctx context.Context, fetched metadata.Fetched, userName, folder, section string, start, end int) {
 	diaglog.Start(appVersion)
 	if id, ok := yturl.VideoID(fetched.SourceURL); ok {
 		res := infocache.SavedResult(id)
@@ -1162,6 +1171,13 @@ func (a *App) runSave(ctx context.Context, fetched metadata.Fetched, userName, f
 		reason = "download"
 		a.fail(i18n.Format(a.lang, "err.download", err.Error()))
 		return
+	}
+	// `--download-sections` starts on the fragment boundary before the time asked for; the file is cut
+	// again here so 0:30-0:45 is fifteen seconds and not twenty-five (trim.ExactCut).
+	if section != "" {
+		if from, length, cut := download.CutJob(ctx, tp.FFmpeg, jobDir, float64(start), float64(end)); cut {
+			diaglog.Event("trim_cut", "from=%.3f length=%.3f", from, length)
+		}
 	}
 	if err := settings.FolderAvailable(folder); err != nil {
 		a.fail(i18n.FolderMessage(a.lang, folder, err))

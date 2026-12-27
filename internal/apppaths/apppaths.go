@@ -46,3 +46,12 @@ func TempRoot() (string, error) {
 	}
 	return filepath.Join(dir, "tmp"), nil
 }
+
+// UpdatesDir is where a downloaded update waits for the swap. Outside TempRoot, which is emptied.
+func UpdatesDir() (string, error) {
+	dir, err := CacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "updates"), nil
+}
