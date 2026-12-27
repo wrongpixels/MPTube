@@ -41,7 +41,10 @@ type pendingUpdate struct {
 	sums    update.Asset
 }
 
-// setUpdates deletes the exe a previous update set aside, and starts the quiet check.
+// setUpdates deletes the exe a previous update set aside, and asks about the newest release.
+//
+// The check runs on its own every time the app opens: there is no button for it. What the user sees is
+// the bar under the header, and only when there is something to install.
 func (a *App) setUpdates() {
 	running, err := os.Executable()
 	if err != nil {
@@ -50,13 +53,8 @@ func (a *App) setUpdates() {
 	update.CleanupStale(running)
 	go func() {
 		time.Sleep(updateDelay)
-		// The launch check is the quiet one: it says nothing unless there is an update to install.
-		a.checkUpdate(true)
+		a.checkUpdate()
 	}()
-}
-
-func (a *App) onCheckUpdate() {
-	go a.checkUpdate(false)
 }
 
 // onBannerAction is the one button the update bar has: install what is offered, or restart into it.
@@ -73,12 +71,9 @@ func (a *App) onBannerAction() {
 	}
 }
 
-// checkUpdate asks GitHub for the newest release. quiet is the check nobody asked for: it says nothing
-// when there is no update, and nothing when there is no network either.
-//
-// A release that is newer is offered in the bar under the header, with its version in words and a button
-// — never a message box, which has to be answered before anything else can be done.
-func (a *App) checkUpdate(quiet bool) {
+// checkUpdate asks GitHub for the newest release. It says nothing about a failure, and nothing when the
+// build it is running is already the newest one — the bar is for an update that can be installed.
+func (a *App) checkUpdate() {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	running, err := os.Executable()
@@ -86,9 +81,6 @@ func (a *App) checkUpdate(quiet bool) {
 		return
 	}
 	if !update.Writable(running) {
-		if !quiet {
-			a.ui(func() { a.noteStatus(a.t("update.local")) })
-		}
 		return
 	}
 	client := tools.NewHTTPClient()
@@ -96,25 +88,16 @@ func (a *App) checkUpdate(quiet bool) {
 	release, err := update.Latest(ctx, client, update.APIBase, update.Repo)
 	if err != nil {
 		diaglog.Event("update", "check failed: %s", err.Error())
-		if !quiet {
-			a.ui(func() { a.noteStatus(a.t("update.failed")) })
-		}
 		return
 	}
 	if !update.Newer(appVersion, release.Tag) {
 		diaglog.Event("update", "newest is %s, running %s", release.Tag, appVersion)
-		if !quiet {
-			a.ui(func() { a.noteStatus(a.t("update.latest")) })
-		}
 		return
 	}
 	version := strings.TrimPrefix(strings.TrimSpace(release.Tag), "v")
 	exe, sums, ok := update.Pick(release, version)
 	if !ok {
 		diaglog.Event("update", "release %s has no installable exe", release.Tag)
-		if !quiet {
-			a.ui(func() { a.noteStatus(a.t("update.failed")) })
-		}
 		return
 	}
 	diaglog.Event("update", "offering %s", version)

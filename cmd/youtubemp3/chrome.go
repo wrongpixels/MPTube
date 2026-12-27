@@ -45,7 +45,6 @@ const (
 	btnDownloadW = uidim.DownloadWidth
 	btnTrimW     = 124
 	btnThemeW    = uidim.ThemeWidth
-	btnUpdateW   = 156
 	btnLangW     = 72
 	// The update bar: uTube's — a line of words with one button, under the header.
 	bannerH    = 52

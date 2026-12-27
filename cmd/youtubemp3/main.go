@@ -39,7 +39,7 @@ import (
 
 const (
 	appName    = "YouTube MP3 Saver"
-	appVersion = "1.1.3"
+	appVersion = "1.1.4"
 )
 
 type appMode int
@@ -84,7 +84,6 @@ type App struct {
 	trimSB     *styledButton
 	themeSB    *styledButton
 	revealSB   *styledButton
-	updateSB   *styledButton
 
 	headerBox   *walk.Composite
 	urlCard     *walk.Composite
@@ -206,7 +205,6 @@ func (a *App) buildUI() error {
 	a.trimSB = a.makeButton("trim", iconScissors, styleSecondary, a.onTrim)
 	a.trimSB.canClick = a.trimEnabled
 	a.themeSB = a.makeButton(a.themeKey(), a.themeIcon(), styleGhost, a.onTheme)
-	a.updateSB = a.makeButton("update.check", iconNone, styleGhost, a.onCheckUpdate)
 	a.bannerSB = a.makeButton("update.install", iconNone, stylePrimary, a.onBannerAction)
 	a.langSB = a.makeButton("lang.switch", iconGlobe, styleGhost, a.onLangToggle)
 	a.revealSB = a.makeButton("reveal", iconFolder, styleSecondary, a.onReveal)
@@ -244,7 +242,6 @@ func (a *App) buildUI() error {
 						TextColor: colorText(),
 					},
 					HSpacer{},
-					chromeBtn(a.updateSB, btnUpdateW),
 					chromeIconBtn(a.themeSB),
 					chromeBtn(a.langSB, btnLangW),
 				},
@@ -565,7 +562,7 @@ func (a *App) wireChromeButtons() {
 		a.retrySB.backdrop = colorCard()
 		a.retrySB.wire()
 	}
-	for _, b := range []*styledButton{a.browseSB, a.downloadSB, a.trimSB, a.themeSB, a.revealSB, a.updateSB, a.langSB} {
+	for _, b := range []*styledButton{a.browseSB, a.downloadSB, a.trimSB, a.themeSB, a.revealSB, a.langSB} {
 		if b != nil {
 			b.backdrop = colorPage()
 			b.wire()
@@ -677,7 +674,7 @@ func (a *App) applyChromeTheme() {
 		a.extLabel.SetTextColor(colorMuted())
 	}
 	a.wireChromeButtons()
-	for _, b := range []*styledButton{a.pasteSB, a.browseSB, a.retrySB, a.downloadSB, a.trimSB, a.themeSB, a.revealSB, a.updateSB, a.langSB} {
+	for _, b := range []*styledButton{a.pasteSB, a.browseSB, a.retrySB, a.downloadSB, a.trimSB, a.themeSB, a.revealSB, a.langSB} {
 		if b != nil {
 			b.invalidate()
 		}
@@ -757,13 +754,8 @@ func (a *App) applyTranslations() {
 			_ = a.langSB.widget.SetToolTipText(a.t("lang.switch"))
 		}
 	}
-	for _, b := range []*styledButton{a.themeSB, a.updateSB} {
-		if b != nil && b.widget != nil {
-			_ = b.widget.SetToolTipText(a.t(b.key))
-		}
-	}
-	if a.updateSB != nil {
-		a.updateSB.invalidate()
+	if a.themeSB != nil && a.themeSB.widget != nil {
+		_ = a.themeSB.widget.SetToolTipText(a.t(a.themeSB.key))
 	}
 	if a.revealSB != nil {
 		a.revealSB.invalidate()
