@@ -21,22 +21,6 @@ func TestDownloadArgsSafetyAndQuality(t *testing.T) {
 	if args[len(args)-2] != "--" {
 		t.Fatalf("URL must be after --: %v", args)
 	}
-	ranged := DownloadArgsRange(tools, url, tmpl, "*0:05:45-0:12:00")
-	if !contains(ranged, "--download-sections") || !contains(ranged, "*0:05:45-0:12:00") {
-		t.Fatalf("range missing: %v", ranged)
-	}
-	if ranged[len(ranged)-1] != url {
-		t.Fatalf("URL must stay last: %v", ranged)
-	}
-	if FirstURL("WARNING: x\nhttps://example.test/360.mp4\n") != "https://example.test/360.mp4" {
-		t.Fatal("first url")
-	}
-	if _, ok := OneURL("https://example.test/v.mp4\nhttps://example.test/a.m4a\n"); ok {
-		t.Fatal("two addresses is not one file")
-	}
-	if got, ok := OneURL("note\nhttps://example.test/360.mp4\n"); !ok || got != "https://example.test/360.mp4" {
-		t.Fatalf("one url %q %v", got, ok)
-	}
 	need := []string{"--ignore-config", "--no-playlist", "bestaudio/best", "--audio-format", "mp3", "--audio-quality", "0", "--ffmpeg-location", "--js-runtimes", "--progress", "--newline", "--color", "never", DownloadProgressTemplate, PostprocessProgressTemplate}
 	joined := strings.Join(args, " ")
 	for _, n := range need {

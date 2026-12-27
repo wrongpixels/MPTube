@@ -14,7 +14,6 @@ Windows 10 or later, 64-bit. Grab it from the [Releases](https://github.com/wron
 - Best available audio, saved as MP3 (lossy, and it does not pull down a whole video just to get the sound)
 - Auto-numbered file names if one already exists (`Title (1).mp3`, `Title (2).mp3`, …)
 - Remembers recent folders, language (English / Spanish) and the light or dark window
-- **Trim** opens a preview of the 360p file. Play it, set the start and end, and the MP3 is only that part. The sound line fills in where you have listened, not for the whole video
 - **Paste** only reads the clipboard when you click it. Playlist and tracking junk is dropped. A playlist with no video is left alone
 - After the file is written, **Show in folder** opens Explorer with that MP3 selected
 

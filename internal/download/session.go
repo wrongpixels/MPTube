@@ -82,25 +82,15 @@ func RunDownload(ctx context.Context, t Tools, videoURL, outputTemplate string, 
 	if _, err := yturl.Validate(videoURL); err != nil {
 		return err
 	}
-	return runDownload(ctx, t, videoURL, outputTemplate, "", onLine)
+	return runDownload(ctx, t, videoURL, outputTemplate, onLine)
 }
 
 // RunDownloadMaybeInfo uses a cached --load-info-json file when path is valid,
 // otherwise extracts from videoURL. If the cached file fails, it retries once from the URL.
 func RunDownloadMaybeInfo(ctx context.Context, t Tools, videoURL, infoJSON, outputTemplate string, onLine func(string)) error {
-	return runMaybe(ctx, t, videoURL, infoJSON, outputTemplate, "", onLine)
-}
-
-// RunDownloadMaybeInfoRange is the same download with a trim section. An empty
-// section is the whole file.
-func RunDownloadMaybeInfoRange(ctx context.Context, t Tools, videoURL, infoJSON, outputTemplate, section string, onLine func(string)) error {
-	return runMaybe(ctx, t, videoURL, infoJSON, outputTemplate, section, onLine)
-}
-
-func runMaybe(ctx context.Context, t Tools, videoURL, infoJSON, outputTemplate, section string, onLine func(string)) error {
 	if infoJSON != "" && infocache.ValidatePath(infoJSON) == nil {
 		if _, err := os.Stat(infoJSON); err == nil {
-			args := downloadArgs(t, outputTemplate, "", infoJSON, section)
+			args := DownloadArgsFromInfo(t, infoJSON, outputTemplate)
 			if _, err := runLogged(ctx, t.Ytdlp, args, onLine); err == nil {
 				return nil
 			} else if ctx.Err() != nil {
@@ -111,37 +101,18 @@ func runMaybe(ctx context.Context, t Tools, videoURL, infoJSON, outputTemplate, 
 			}
 		}
 	}
-	if _, err := yturl.Validate(videoURL); err != nil {
-		return err
-	}
-	return runDownload(ctx, t, videoURL, outputTemplate, section, onLine)
+	return RunDownload(ctx, t, videoURL, outputTemplate, onLine)
 }
 
 // runDownload is the production subprocess path after URL policy.
 // Tests inject a local HTTP fixture here so Validate (YouTube-only) is not bypassed in the app.
-func runDownload(ctx context.Context, t Tools, videoURL, outputTemplate, section string, onLine func(string)) error {
-	args := downloadArgs(t, outputTemplate, videoURL, "", section)
+func runDownload(ctx context.Context, t Tools, videoURL, outputTemplate string, onLine func(string)) error {
+	args := DownloadArgs(t, videoURL, outputTemplate)
 	_, err := runLogged(ctx, t.Ytdlp, args, onLine)
 	if err != nil {
 		return fmt.Errorf("download failed: %w", err)
 	}
 	return nil
-}
-
-// PreviewMediaURL is the address of the muxed 360 file, for the trim window.
-func PreviewMediaURL(ctx context.Context, t Tools, videoURL string) (string, error) {
-	if _, err := yturl.Validate(videoURL); err != nil {
-		return "", err
-	}
-	out, err := runLogged(ctx, t.Ytdlp, PreviewURLArgs(t, videoURL), nil)
-	if err != nil {
-		return "", err
-	}
-	url, ok := OneURL(out)
-	if !ok {
-		return "", fmt.Errorf("no preview address")
-	}
-	return url, nil
 }
 
 func runLogged(ctx context.Context, exe string, args []string, onLine func(string)) (string, error) {

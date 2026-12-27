@@ -7,7 +7,6 @@ type Fetched struct {
 	SourceURL   string
 	Title       string
 	Duration    string
-	Seconds     int
 	DefaultName string
 	ThumbURL    string
 }

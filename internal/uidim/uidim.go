@@ -14,7 +14,6 @@ const (
 	BrowseWidth   = 124
 	CancelWidth   = 124
 	DownloadWidth = 176
-	TrimWidth     = 124
 	ThemeWidth    = 96
 	RetryWidth    = 124
 	RevealWidth   = 160
