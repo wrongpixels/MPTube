@@ -192,7 +192,38 @@ func Fetch(ctx context.Context, client *http.Client, rawURL, dest string, size i
 	if err != nil {
 		return err
 	}
-	written, copyErr := io.Copy(out, io.LimitReader(resp.Body, MaxInstallerBytes+1))
+	// The percentage is published when it changes, not on every read: it is for a person, and a few MB
+	// is a few dozen updates, not a few hundred.
+	var written int64
+	var copyErr error
+	buf := make([]byte, 64*1024)
+	last := -1
+	for {
+		n, rerr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, werr := out.Write(buf[:n]); werr != nil {
+				copyErr = werr
+				break
+			}
+			written += int64(n)
+			if written > MaxInstallerBytes {
+				break
+			}
+			if progress != nil && size > 0 {
+				if pct := int(written * 100 / size); pct != last {
+					progress(pct)
+					last = pct
+				}
+			}
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			copyErr = rerr
+			break
+		}
+	}
 	closeErr := out.Close()
 	if copyErr != nil {
 		_ = os.Remove(part)

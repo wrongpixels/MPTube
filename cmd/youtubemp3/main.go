@@ -12,6 +12,7 @@ import (
 
 	"github.com/lxn/walk"
 	. "github.com/lxn/walk/declarative"
+	"github.com/lxn/win"
 	"github.com/wailsapp/go-webview2/pkg/edge"
 
 	"youtubemp3/internal/appicon"
@@ -38,7 +39,7 @@ import (
 
 const (
 	appName    = "YouTube MP3 Saver"
-	appVersion = "1.1.1"
+	appVersion = "1.1.2"
 )
 
 type appMode int
@@ -71,7 +72,7 @@ type App struct {
 	fileEdit      *walk.LineEdit
 	folderLabel   *walk.TextLabel
 	folderCombo   *walk.ComboBox
-	langCombo     *walk.ComboBox
+	langSB        *styledButton
 	progress      *walk.CustomWidget
 	statusClip    clipLabel
 	pathClip      clipLabel
@@ -117,7 +118,6 @@ type App struct {
 	lang          string
 	updatingCombo bool
 	updatingURL   bool
-	updatingLang  bool
 
 	gate         metadata.Gate
 	thumbImg     walk.Image
@@ -145,6 +145,22 @@ type App struct {
 	cancel context.CancelFunc
 	mode   appMode
 	workID uint64
+
+	/** One solid brush per colour, made once and kept: the fields ask for them on every theme switch. */
+	brushes  map[walk.Color]*walk.SolidColorBrush
+	hbrushes map[walk.Color]uintptr
+	/** Each combo's own procedure, the one this app's answers chain to. */
+	comboProcs map[win.HWND]uintptr
+
+	/** The update bar under the header, and what it is saying. */
+	bannerBox     *walk.Composite
+	bannerLabel   *walk.TextLabel
+	bannerSB      *styledButton
+	bannerGrew    bool
+	updateMu      sync.Mutex
+	updateStage   updateStage
+	updatePercent int
+	pendingUpdate pendingUpdate
 }
 
 func main() {
@@ -191,6 +207,8 @@ func (a *App) buildUI() error {
 	a.trimSB.canClick = a.trimEnabled
 	a.themeSB = a.makeButton(a.themeKey(), a.themeIcon(), styleGhost, a.onTheme)
 	a.updateSB = a.makeButton("update.check", iconDownload, styleGhost, a.onCheckUpdate)
+	a.bannerSB = a.makeButton("update.install", iconNone, stylePrimary, a.onBannerAction)
+	a.langSB = a.makeButton("lang.switch", iconNone, styleGhost, a.onLangToggle)
 	a.revealSB = a.makeButton("reveal", iconFolder, styleSecondary, a.onReveal)
 	a.titleClip = clipLabel{color: colorText, backdrop: colorCard, lines: 2}
 	a.statusClip = clipLabel{color: colorMuted, backdrop: colorPage}
@@ -226,15 +244,25 @@ func (a *App) buildUI() error {
 						TextColor: colorText(),
 					},
 					HSpacer{},
-					chromeBtn(a.updateSB, btnUpdateW),
-					chromeBtn(a.themeSB, btnThemeW),
-					ComboBox{
-						AssignTo:              &a.langCombo,
-						Model:                 []string{"EN", "ES"},
-						MaxSize:               Size{Width: 64, Height: 32},
-						MinSize:               Size{Width: 56, Height: 32},
-						OnCurrentIndexChanged: a.onLanguageChanged,
+					chromeIconBtn(a.updateSB),
+					chromeIconBtn(a.themeSB),
+					chromeBtn(a.langSB, btnLangW),
+				},
+			},
+			Composite{
+				AssignTo:   &a.bannerBox,
+				Visible:    false,
+				Background: card,
+				Layout:     HBox{Margins: Margins{Left: cardPad, Top: bannerPad, Right: cardPad, Bottom: bannerPad}, Spacing: 10},
+				MinSize:    Size{Height: bannerH},
+				Children: []Widget{
+					TextLabel{
+						AssignTo:  &a.bannerLabel,
+						Text:      "",
+						TextColor: colorText(),
 					},
+					HSpacer{},
+					chromeBtn(a.bannerSB, btnBannerW),
 				},
 			},
 			Composite{
@@ -464,14 +492,6 @@ func (a *App) buildUI() error {
 	a.applyChromeAssets()
 	a.wireChromeButtons()
 
-	a.updatingLang = true
-	if a.lang == i18n.ES {
-		_ = a.langCombo.SetCurrentIndex(1)
-	} else {
-		_ = a.langCombo.SetCurrentIndex(0)
-	}
-	a.updatingLang = false
-
 	if a.retrySB != nil && a.retrySB.widget != nil {
 		a.retrySB.widget.SetVisible(false)
 	}
@@ -486,6 +506,8 @@ func (a *App) buildUI() error {
 		}
 	}
 	a.refreshActions()
+	a.themeFields()
+	a.applyTranslations()
 	a.setUpdates()
 	// The link is what the window is for; a title-bar button left holding the focus draws its ring there
 	// and reads as the box the ghost buttons were made to lose.
@@ -543,7 +565,7 @@ func (a *App) wireChromeButtons() {
 		a.retrySB.backdrop = colorCard()
 		a.retrySB.wire()
 	}
-	for _, b := range []*styledButton{a.browseSB, a.downloadSB, a.trimSB, a.themeSB, a.revealSB, a.updateSB} {
+	for _, b := range []*styledButton{a.browseSB, a.downloadSB, a.trimSB, a.themeSB, a.revealSB, a.updateSB, a.langSB} {
 		if b != nil {
 			b.backdrop = colorPage()
 			b.wire()
@@ -590,6 +612,7 @@ func (a *App) onTheme() {
 	setDarkUI(a.current.Theme == "dark")
 	_ = a.store.Save(a.current)
 	a.applyChromeTheme()
+	a.themeFields()
 	a.applyTranslations()
 }
 
@@ -654,7 +677,7 @@ func (a *App) applyChromeTheme() {
 		a.extLabel.SetTextColor(colorMuted())
 	}
 	a.wireChromeButtons()
-	for _, b := range []*styledButton{a.pasteSB, a.browseSB, a.retrySB, a.downloadSB, a.trimSB, a.themeSB, a.revealSB, a.updateSB} {
+	for _, b := range []*styledButton{a.pasteSB, a.browseSB, a.retrySB, a.downloadSB, a.trimSB, a.themeSB, a.revealSB, a.updateSB, a.langSB} {
 		if b != nil {
 			b.invalidate()
 		}
@@ -676,13 +699,15 @@ func (a *App) applyChromeTheme() {
 	}
 }
 
-func (a *App) onLanguageChanged() {
-	if a.updatingLang || a.langCombo == nil {
-		return
-	}
-	next := i18n.EN
-	if a.langCombo.CurrentIndex() == 1 {
-		next = i18n.ES
+// onLangToggle switches between the two languages the app speaks.
+//
+// It was a native drop-down; a pill that says EN or ES is the same idea as the theme button beside it,
+// and it is the same height, which the drop-down never was: Windows paints a combo's field at its own
+// height whatever size the window is given.
+func (a *App) onLangToggle() {
+	next := i18n.ES
+	if a.lang == i18n.ES {
+		next = i18n.EN
 	}
 	if next == a.lang {
 		return
@@ -724,6 +749,18 @@ func (a *App) applyTranslations() {
 		a.themeSB.key = a.themeKey()
 		a.themeSB.icon = a.themeIcon()
 		a.themeSB.invalidate()
+	}
+	if a.langSB != nil {
+		a.langSB.text = strings.ToUpper(a.lang)
+		a.langSB.invalidate()
+		if a.langSB.widget != nil {
+			_ = a.langSB.widget.SetToolTipText(a.t("lang.switch"))
+		}
+	}
+	for _, b := range []*styledButton{a.themeSB, a.updateSB} {
+		if b != nil && b.widget != nil {
+			_ = b.widget.SetToolTipText(a.t(b.key))
+		}
 	}
 	if a.updateSB != nil {
 		a.updateSB.invalidate()
@@ -1381,9 +1418,7 @@ func (a *App) refreshActions() {
 	if a.urlEdit != nil {
 		a.urlEdit.SetEnabled(editable)
 	}
-	if a.langCombo != nil {
-		a.langCombo.SetEnabled(editable)
-	}
+
 	a.downloadSB.invalidate()
 	if a.trimSB != nil {
 		a.trimSB.invalidate()
