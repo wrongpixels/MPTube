@@ -38,7 +38,7 @@ import (
 
 const (
 	appName    = "YouTube MP3 Saver"
-	appVersion = "1.1.0"
+	appVersion = "1.1.1"
 )
 
 type appMode int
@@ -187,10 +187,10 @@ func (a *App) buildUI() error {
 	a.retrySB = a.makeButton("retry", iconRetry, styleSecondary, a.onRetry)
 	a.downloadSB = a.makeButton("download", iconDownload, stylePrimary, a.onDownload)
 	a.downloadSB.canClick = a.downloadEnabled
-	a.trimSB = a.makeButton("trim", iconNone, styleSecondary, a.onTrim)
+	a.trimSB = a.makeButton("trim", iconScissors, styleSecondary, a.onTrim)
 	a.trimSB.canClick = a.trimEnabled
-	a.themeSB = a.makeButton(a.themeKey(), iconNone, styleSecondary, a.onTheme)
-	a.updateSB = a.makeButton("update.check", iconNone, styleSecondary, a.onCheckUpdate)
+	a.themeSB = a.makeButton(a.themeKey(), a.themeIcon(), styleGhost, a.onTheme)
+	a.updateSB = a.makeButton("update.check", iconDownload, styleGhost, a.onCheckUpdate)
 	a.revealSB = a.makeButton("reveal", iconFolder, styleSecondary, a.onReveal)
 	a.titleClip = clipLabel{color: colorText, backdrop: colorCard, lines: 2}
 	a.statusClip = clipLabel{color: colorMuted, backdrop: colorPage}
@@ -487,6 +487,12 @@ func (a *App) buildUI() error {
 	}
 	a.refreshActions()
 	a.setUpdates()
+	// The link is what the window is for; a title-bar button left holding the focus draws its ring there
+	// and reads as the box the ghost buttons were made to lose.
+	if a.urlEdit != nil {
+		a.urlEdit.SetFocus()
+		keepCueOnFocus(a.urlEdit, a.t("url.cue"))
+	}
 	a.mw.Run()
 	return nil
 }
@@ -565,6 +571,14 @@ func (a *App) themeKey() string {
 		return "theme.toLight"
 	}
 	return "theme.toDark"
+}
+
+/** The mark of the theme button: the mode it switches to, not the one it is in. */
+func (a *App) themeIcon() iconKind {
+	if a.current.Theme == "dark" {
+		return iconSun
+	}
+	return iconMoon
 }
 
 func (a *App) onTheme() {
@@ -685,6 +699,7 @@ func (a *App) applyTranslations() {
 	}
 	if a.urlEdit != nil {
 		_ = a.urlEdit.SetCueBanner(a.t("url.cue"))
+		keepCueOnFocus(a.urlEdit, a.t("url.cue"))
 	}
 	if a.headingLabel != nil {
 		_ = a.headingLabel.SetText(a.t("app.title"))
@@ -707,6 +722,7 @@ func (a *App) applyTranslations() {
 	}
 	if a.themeSB != nil {
 		a.themeSB.key = a.themeKey()
+		a.themeSB.icon = a.themeIcon()
 		a.themeSB.invalidate()
 	}
 	if a.updateSB != nil {

@@ -3,6 +3,9 @@
 package main
 
 import (
+	"syscall"
+	"unsafe"
+
 	"github.com/lxn/walk"
 	. "github.com/lxn/walk/declarative"
 	"github.com/lxn/win"
@@ -167,6 +170,8 @@ type btnStyle int
 const (
 	styleSecondary btnStyle = iota
 	stylePrimary
+	// styleGhost is a action in the title bar: no box of its own, so the header is not two white slabs.
+	styleGhost
 )
 
 type styledButton struct {
@@ -214,6 +219,7 @@ func (b *styledButton) paintPixels(canvas *walk.Canvas, _ walk.Rectangle) error 
 	}
 
 	enabled := b.enabled()
+	ghost := b.style == styleGhost
 	bg, fg, border := colorSec(), colorText(), colorBorder()
 	if b.style == stylePrimary {
 		fg = colorWhite()
@@ -226,6 +232,20 @@ func (b *styledButton) paintPixels(canvas *walk.Canvas, _ walk.Rectangle) error 
 			bg, border = colorPriHover(), colorPriHover()
 		default:
 			bg, border = colorPrimary(), colorPrimary()
+		}
+	} else if ghost {
+		// No box until the pointer is on it: a title-bar action that draws its own border reads as a
+		// slab next to the title, which is what the theme and update buttons did.
+		bg, border, fg = colorSec(), colorSec(), colorMuted()
+		if enabled {
+			switch {
+			case b.pressed:
+				bg, fg = colorSecDown(), colorText()
+			case b.hover:
+				bg, fg = colorSecHover(), colorText()
+			default:
+				bg = b.backdrop
+			}
 		}
 	} else {
 		switch {
@@ -264,10 +284,12 @@ func (b *styledButton) paintPixels(canvas *walk.Canvas, _ walk.Rectangle) error 
 	}
 	defer brush.Dispose()
 	_ = canvas.FillRoundedRectanglePixels(brush, face, rad)
-	pen, err := walk.NewCosmeticPen(walk.PenSolid, border)
-	if err == nil {
-		_ = canvas.DrawRoundedRectanglePixels(pen, face, rad)
-		pen.Dispose()
+	if !ghost {
+		pen, err := walk.NewCosmeticPen(walk.PenSolid, border)
+		if err == nil {
+			_ = canvas.DrawRoundedRectanglePixels(pen, face, rad)
+			pen.Dispose()
+		}
 	}
 
 	if b.widget.Focused() && enabled {
@@ -473,6 +495,22 @@ func chromeBtn(b *styledButton, width int) CustomWidget {
 		OnMouseMove:         b.mouseMove,
 		OnMouseUp:           b.mouseUp,
 	}
+}
+
+// keepCueOnFocus asks Windows to keep the cue banner while the field has the focus.
+//
+// walk sets it with wParam FALSE, which hides the hint the moment the field is focused — and the link
+// field is focused at startup, so the only place the window says what it wants would be blank. wParam
+// TRUE is the documented way to show a cue over a focused edit.
+func keepCueOnFocus(edit *walk.LineEdit, text string) {
+	if edit == nil || text == "" {
+		return
+	}
+	ptr, err := syscall.UTF16PtrFromString(text)
+	if err != nil {
+		return
+	}
+	edit.SendMessage(win.EM_SETCUEBANNER, 1, uintptr(unsafe.Pointer(ptr)))
 }
 
 type clipLabel struct {
