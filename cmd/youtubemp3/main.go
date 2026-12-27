@@ -39,7 +39,7 @@ import (
 
 const (
 	appName    = "YouTube MP3 Saver"
-	appVersion = "1.1.2"
+	appVersion = "1.1.3"
 )
 
 type appMode int
@@ -206,9 +206,9 @@ func (a *App) buildUI() error {
 	a.trimSB = a.makeButton("trim", iconScissors, styleSecondary, a.onTrim)
 	a.trimSB.canClick = a.trimEnabled
 	a.themeSB = a.makeButton(a.themeKey(), a.themeIcon(), styleGhost, a.onTheme)
-	a.updateSB = a.makeButton("update.check", iconDownload, styleGhost, a.onCheckUpdate)
+	a.updateSB = a.makeButton("update.check", iconNone, styleGhost, a.onCheckUpdate)
 	a.bannerSB = a.makeButton("update.install", iconNone, stylePrimary, a.onBannerAction)
-	a.langSB = a.makeButton("lang.switch", iconNone, styleGhost, a.onLangToggle)
+	a.langSB = a.makeButton("lang.switch", iconGlobe, styleGhost, a.onLangToggle)
 	a.revealSB = a.makeButton("reveal", iconFolder, styleSecondary, a.onReveal)
 	a.titleClip = clipLabel{color: colorText, backdrop: colorCard, lines: 2}
 	a.statusClip = clipLabel{color: colorMuted, backdrop: colorPage}
@@ -244,7 +244,7 @@ func (a *App) buildUI() error {
 						TextColor: colorText(),
 					},
 					HSpacer{},
-					chromeIconBtn(a.updateSB),
+					chromeBtn(a.updateSB, btnUpdateW),
 					chromeIconBtn(a.themeSB),
 					chromeBtn(a.langSB, btnLangW),
 				},

@@ -16,6 +16,7 @@ const (
 	iconSun
 	iconMoon
 	iconScissors
+	iconGlobe
 )
 
 // moonPoints is the crescent of the theme mark: the outer arc of the moon and the bite that makes it one,
@@ -92,5 +93,10 @@ func drawIcon(canvas *walk.Canvas, bounds walk.Rectangle, kind iconKind, color w
 		_ = canvas.DrawLinePixels(pen, walk.Point{X: x + s(12), Y: y + s(1)}, walk.Point{X: x + s(6), Y: y + s(10)})
 		_ = canvas.DrawEllipsePixels(pen, walk.Rectangle{X: x + s(2), Y: y + s(10), Width: s(4), Height: s(4)})
 		_ = canvas.DrawEllipsePixels(pen, walk.Rectangle{X: x + s(9), Y: y + s(10), Width: s(4), Height: s(4)})
+	case iconGlobe:
+		// The world: a disc, its equator and the meridian that crosses it.
+		_ = canvas.DrawEllipsePixels(pen, walk.Rectangle{X: x + s(1), Y: y + s(1), Width: s(14), Height: s(14)})
+		_ = canvas.DrawLinePixels(pen, walk.Point{X: x + s(1), Y: y + s(8)}, walk.Point{X: x + s(15), Y: y + s(8)})
+		_ = canvas.DrawEllipsePixels(pen, walk.Rectangle{X: x + s(5), Y: y + s(1), Width: s(6), Height: s(14)})
 	}
 }

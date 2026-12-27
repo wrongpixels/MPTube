@@ -45,8 +45,8 @@ const (
 	btnDownloadW = uidim.DownloadWidth
 	btnTrimW     = 124
 	btnThemeW    = uidim.ThemeWidth
-	btnUpdateW   = 96
-	btnLangW     = 56
+	btnUpdateW   = 156
+	btnLangW     = 72
 	// The update bar: uTube's — a line of words with one button, under the header.
 	bannerH    = 52
 	bannerPad  = 8
@@ -361,6 +361,11 @@ func (b *styledButton) paintPixels(canvas *walk.Canvas, _ walk.Rectangle) error 
 	slot := uidim.Scale(uidim.IconSlot, dpi)
 	gap := uidim.Scale(uidim.IconTextGap, dpi)
 	pad := uidim.Scale(uidim.ButtonInset, dpi)
+	// A button with no mark spends none of its width on one: the slot and the gap it sat in pushed the
+	// word off centre and left a hole where an icon was expected to be.
+	if b.icon == iconNone {
+		slot, gap = 0, 0
+	}
 	x := face.X + pad
 	if b.iconOnly {
 		// One mark, centred: the word lives in the tooltip.
@@ -371,6 +376,9 @@ func (b *styledButton) paintPixels(canvas *walk.Canvas, _ walk.Rectangle) error 
 			if measured, _, mErr := canvas.MeasureTextPixels(label, font, face, walk.TextSingleLine|walk.TextCalcRect); mErr == nil {
 				textW = measured.Width
 			}
+			if textW > face.Width-pad*2 {
+				textW = face.Width - pad*2
+			}
 		}
 		groupW := slot + gap + textW
 		x = face.X + (face.Width-groupW)/2
@@ -378,13 +386,15 @@ func (b *styledButton) paintPixels(canvas *walk.Canvas, _ walk.Rectangle) error 
 			x = face.X + pad
 		}
 	}
-	iconRect := walk.Rectangle{
-		X:      x,
-		Y:      face.Y + (face.Height-slot)/2,
-		Width:  slot,
-		Height: slot,
+	if b.icon != iconNone {
+		iconRect := walk.Rectangle{
+			X:      x,
+			Y:      face.Y + (face.Height-slot)/2,
+			Width:  slot,
+			Height: slot,
+		}
+		drawIcon(canvas, iconRect, b.icon, fg)
 	}
-	drawIcon(canvas, iconRect, b.icon, fg)
 	if font != nil && !b.iconOnly {
 		textRect := walk.Rectangle{
 			X:      x + slot + gap,
