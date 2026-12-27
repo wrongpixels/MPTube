@@ -9,4 +9,7 @@ require (
 	golang.org/x/sys v0.49.0
 )
 
-require gopkg.in/Knetic/govaluate.v3 v3.0.0 // indirect
+require (
+	github.com/wailsapp/go-webview2 v1.0.22 // indirect
+	gopkg.in/Knetic/govaluate.v3 v3.0.0 // indirect
+)

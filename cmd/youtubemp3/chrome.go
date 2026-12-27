@@ -39,6 +39,7 @@ const (
 	btnBrowseW   = uidim.BrowseWidth
 	btnCancelW   = uidim.CancelWidth
 	btnDownloadW = uidim.DownloadWidth
+	btnTrimW     = 124
 	btnThemeW    = uidim.ThemeWidth
 	btnRetryW    = uidim.RetryWidth
 	btnRevealW   = uidim.RevealWidth

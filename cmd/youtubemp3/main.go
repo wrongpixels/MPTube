@@ -12,6 +12,7 @@ import (
 
 	"github.com/lxn/walk"
 	. "github.com/lxn/walk/declarative"
+	"github.com/wailsapp/go-webview2/pkg/edge"
 
 	"youtubemp3/internal/appicon"
 	"youtubemp3/internal/apppaths"
@@ -25,10 +26,12 @@ import (
 	"youtubemp3/internal/infocache"
 	"youtubemp3/internal/metadata"
 	"youtubemp3/internal/preview"
+	"youtubemp3/internal/previewhost"
 	"youtubemp3/internal/reveal"
 	"youtubemp3/internal/sanitize"
 	"youtubemp3/internal/settings"
 	"youtubemp3/internal/tools"
+	"youtubemp3/internal/trim"
 	"youtubemp3/internal/uistate"
 	"youtubemp3/internal/yturl"
 )
@@ -77,6 +80,7 @@ type App struct {
 	browseSB   *styledButton
 	retrySB    *styledButton
 	downloadSB *styledButton
+	trimSB     *styledButton
 	themeSB    *styledButton
 	revealSB   *styledButton
 
@@ -87,10 +91,19 @@ type App struct {
 	nameRow     *walk.Composite
 	folderRow   *walk.Composite
 	actionRow   *walk.Composite
+	trimHost    *walk.Composite
 	extLabel    *walk.TextLabel
 	pageBrush   *walk.SolidColorBrush
 	cardBrush   *walk.SolidColorBrush
 	wellBrush   *walk.SolidColorBrush
+	chromium    *edge.Chromium
+
+	seconds   int
+	clipOn    bool
+	clipStart int
+	clipEnd   int
+	trimStop  chan struct{}
+	trimPage  *previewhost.Server
 
 	footer          uistate.Footer
 	lastPaintLog    time.Time
@@ -173,6 +186,8 @@ func (a *App) buildUI() error {
 	a.retrySB = a.makeButton("retry", iconRetry, styleSecondary, a.onRetry)
 	a.downloadSB = a.makeButton("download", iconDownload, stylePrimary, a.onDownload)
 	a.downloadSB.canClick = a.downloadEnabled
+	a.trimSB = a.makeButton("trim", iconNone, styleSecondary, a.onTrim)
+	a.trimSB.canClick = a.trimEnabled
 	a.themeSB = a.makeButton(a.themeKey(), iconNone, styleSecondary, a.onTheme)
 	a.revealSB = a.makeButton("reveal", iconFolder, styleSecondary, a.onReveal)
 	a.titleClip = clipLabel{color: colorText, backdrop: colorCard, lines: 2}
@@ -300,6 +315,13 @@ func (a *App) buildUI() error {
 				},
 			},
 			Composite{
+				AssignTo:   &a.trimHost,
+				Visible:    false,
+				Background: card,
+				MinSize:    Size{Height: 0},
+				MaxSize:    Size{Height: 0},
+			},
+			Composite{
 				AssignTo:   &a.nameRow,
 				Layout:     Grid{Columns: 3, Spacing: 10, Alignment: AlignHNearVCenter, MarginsZero: true},
 				Background: bg,
@@ -371,6 +393,7 @@ func (a *App) buildUI() error {
 				MaxSize:    Size{Height: btnH},
 				Children: []Widget{
 					HSpacer{},
+					chromeBtn(a.trimSB, btnTrimW),
 					chromeBtn(a.downloadSB, btnDownloadW),
 				},
 			},
@@ -510,7 +533,7 @@ func (a *App) wireChromeButtons() {
 		a.retrySB.backdrop = colorCard()
 		a.retrySB.wire()
 	}
-	for _, b := range []*styledButton{a.browseSB, a.downloadSB, a.themeSB, a.revealSB} {
+	for _, b := range []*styledButton{a.browseSB, a.downloadSB, a.trimSB, a.themeSB, a.revealSB} {
 		if b != nil {
 			b.backdrop = colorPage()
 			b.wire()
@@ -613,7 +636,7 @@ func (a *App) applyChromeTheme() {
 		a.extLabel.SetTextColor(colorMuted())
 	}
 	a.wireChromeButtons()
-	for _, b := range []*styledButton{a.pasteSB, a.browseSB, a.retrySB, a.downloadSB, a.themeSB, a.revealSB} {
+	for _, b := range []*styledButton{a.pasteSB, a.browseSB, a.retrySB, a.downloadSB, a.trimSB, a.themeSB, a.revealSB} {
 		if b != nil {
 			b.invalidate()
 		}
@@ -675,6 +698,9 @@ func (a *App) applyTranslations() {
 	a.browseSB.invalidate()
 	a.retrySB.invalidate()
 	a.downloadSB.invalidate()
+	if a.trimSB != nil {
+		a.trimSB.invalidate()
+	}
 	if a.themeSB != nil {
 		a.themeSB.key = a.themeKey()
 		a.themeSB.invalidate()
@@ -995,9 +1021,15 @@ func (a *App) onDownload() {
 
 	a.lastSavedPath = ""
 	a.refreshActions()
+	section := ""
+	if a.clipOn {
+		if value, ok := trim.Section(a.clipStart, a.clipEnd, a.seconds); ok {
+			section = value
+		}
+	}
 	go func() {
 		defer a.finishIfCurrent(id)
-		a.runSave(ctx, fetched, userName, folder)
+		a.runSave(ctx, fetched, userName, folder, section)
 	}()
 }
 
@@ -1029,13 +1061,16 @@ func (a *App) runFetch(ctx context.Context, seq uint64, videoURL string) {
 		thumbURL = used
 	}
 	dur := ""
+	seconds := 0
 	if info.HasDur {
 		dur = metadata.FormatDuration(info.Duration)
+		seconds = int(info.Duration)
 	}
 	fetched := metadata.Fetched{
 		SourceURL:   videoURL,
 		Title:       info.Title,
 		Duration:    dur,
+		Seconds:     seconds,
 		DefaultName: metadata.DefaultFilename(info.Title),
 		ThumbURL:    thumbURL,
 	}
@@ -1062,7 +1097,7 @@ func (a *App) finishPreviewErr(ctx context.Context, seq uint64) {
 	})
 }
 
-func (a *App) runSave(ctx context.Context, fetched metadata.Fetched, userName, folder string) {
+func (a *App) runSave(ctx context.Context, fetched metadata.Fetched, userName, folder, section string) {
 	diaglog.Start(appVersion)
 	if id, ok := yturl.VideoID(fetched.SourceURL); ok {
 		res := infocache.SavedResult(id)
@@ -1108,7 +1143,7 @@ func (a *App) runSave(ctx context.Context, fetched metadata.Fetched, userName, f
 	diaglog.Tool("yt-dlp", download.YtdlpVersion(ctx, dt.Ytdlp))
 	infoJSON := a.startSaveFooter(fetched.SourceURL)
 	var prog download.View
-	err = download.RunDownloadMaybeInfo(ctx, dt, fetched.SourceURL, infoJSON, tmpl, func(line string) {
+	err = download.RunDownloadMaybeInfoRange(ctx, dt, fetched.SourceURL, infoJSON, tmpl, section, func(line string) {
 		nextView, nextFooter, ch := download.ApplyFooter(prog, a.currentFooter(), line, a.lang)
 		if !ch.Changed {
 			return
@@ -1178,8 +1213,11 @@ func (a *App) ensureTools() (tools.Paths, error) {
 }
 
 func (a *App) applyFetched(fetched metadata.Fetched, img image.Image) {
+	a.setTrimOpen(false)
 	a.previewState = previewReady
 	a.lastDuration = fetched.Duration
+	a.seconds = fetched.Seconds
+	a.clipOn = false
 	if true {
 		a.setTitleText(fetched.Title)
 	}
@@ -1198,8 +1236,11 @@ func (a *App) applyFetched(fetched metadata.Fetched, img image.Image) {
 }
 
 func (a *App) showHint(clearName bool) {
+	a.setTrimOpen(false)
 	a.previewState = previewHint
 	a.lastDuration = ""
+	a.seconds = 0
+	a.clipOn = false
 	if true {
 		a.setTitleText(a.t("preview.hint"))
 	}
@@ -1312,6 +1353,9 @@ func (a *App) refreshActions() {
 		a.langCombo.SetEnabled(editable)
 	}
 	a.downloadSB.invalidate()
+	if a.trimSB != nil {
+		a.trimSB.invalidate()
+	}
 }
 
 func (a *App) currentFooter() uistate.Footer {

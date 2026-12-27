@@ -104,6 +104,45 @@ func RunDownloadMaybeInfo(ctx context.Context, t Tools, videoURL, infoJSON, outp
 	return RunDownload(ctx, t, videoURL, outputTemplate, onLine)
 }
 
+// RunDownloadMaybeInfoRange is the same download with a trim section.
+// An empty section is the whole file.
+func RunDownloadMaybeInfoRange(ctx context.Context, t Tools, videoURL, infoJSON, outputTemplate, section string, onLine func(string)) error {
+	if infoJSON != "" && infocache.ValidatePath(infoJSON) == nil {
+		if _, err := os.Stat(infoJSON); err == nil {
+			args := SectionArgs(DownloadArgsFromInfo(t, infoJSON, outputTemplate), section)
+			if _, err := runLogged(ctx, t.Ytdlp, args, onLine); err == nil {
+				return nil
+			} else if ctx.Err() != nil {
+				return fmt.Errorf("download failed: %w", err)
+			}
+			if id, ok := yturl.VideoID(videoURL); ok {
+				infocache.Remove(id)
+			}
+		}
+	}
+	if _, err := yturl.Validate(videoURL); err != nil {
+		return err
+	}
+	_, err := runLogged(ctx, t.Ytdlp, SectionArgs(DownloadArgs(t, videoURL, outputTemplate), section), onLine)
+	if err != nil {
+		return fmt.Errorf("download failed: %w", err)
+	}
+	return nil
+}
+
+// DirectURL runs a -g argument list and returns the single address.
+func DirectURL(ctx context.Context, t Tools, args []string) (string, error) {
+	out, err := runLogged(ctx, t.Ytdlp, args, nil)
+	if err != nil {
+		return "", err
+	}
+	url, ok := OneURL(out)
+	if !ok {
+		return "", fmt.Errorf("no single address")
+	}
+	return url, nil
+}
+
 // runDownload is the production subprocess path after URL policy.
 // Tests inject a local HTTP fixture here so Validate (YouTube-only) is not bypassed in the app.
 func runDownload(ctx context.Context, t Tools, videoURL, outputTemplate string, onLine func(string)) error {

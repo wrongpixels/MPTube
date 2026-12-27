@@ -87,6 +87,76 @@ func OutputTemplate(tempDir, sanitizedBase string) string {
 	return filepath.Join(tempDir, sanitizedBase+".%(ext)s")
 }
 
+// SectionArgs inserts a yt-dlp trim before the URL separator.
+// An empty section leaves the arguments unchanged.
+func SectionArgs(args []string, section string) []string {
+	section = strings.TrimSpace(section)
+	if section == "" {
+		return args
+	}
+	out := make([]string, 0, len(args)+2)
+	inserted := false
+	for _, arg := range args {
+		if !inserted && arg == "--" {
+			out = append(out, "--download-sections", section)
+			inserted = true
+		}
+		out = append(out, arg)
+	}
+	if !inserted {
+		out = append(out, "--download-sections", section)
+	}
+	return out
+}
+
+// MediaURLArgs prints the address of one muxed file at 360p or the best single file.
+func MediaURLArgs(t Tools, videoURL string) []string {
+	args := []string{
+		"--ignore-config",
+		"--no-playlist",
+		"--no-warnings",
+		"-f", "18/b[height<=360][ext=mp4]/b[ext=mp4]/b",
+		"-g",
+	}
+	args = append(args, jsRuntimeArgs(t)...)
+	args = append(args, "--", videoURL)
+	return args
+}
+
+// AudioURLArgs prints the address of the best audio, for the waveform only.
+func AudioURLArgs(t Tools, videoURL string) []string {
+	args := []string{
+		"--ignore-config",
+		"--no-playlist",
+		"--no-warnings",
+		"-f", "bestaudio/best",
+		"-g",
+	}
+	args = append(args, jsRuntimeArgs(t)...)
+	args = append(args, "--", videoURL)
+	return args
+}
+
+// OneURL is the only http address in a yt-dlp -g printout.
+// Two addresses means the format was split, and one player cannot use both.
+func OneURL(text string) (string, bool) {
+	found := ""
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "https://") && !strings.HasPrefix(line, "http://") {
+			continue
+		}
+		if found != "" {
+			return "", false
+		}
+		found = line
+	}
+	if found == "" {
+		return "", false
+	}
+	return found, true
+}
+
 func ValidateArgv(argv []string) error {
 	if len(argv) == 0 {
 		return fmt.Errorf("empty command")
