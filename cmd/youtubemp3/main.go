@@ -39,7 +39,7 @@ import (
 
 const (
 	appName    = "YouTube MP3 Saver"
-	appVersion = "1.1.4"
+	appVersion = "1.1.5"
 )
 
 type appMode int
@@ -81,7 +81,6 @@ type App struct {
 	browseSB   *styledButton
 	retrySB    *styledButton
 	downloadSB *styledButton
-	trimSB     *styledButton
 	themeSB    *styledButton
 	revealSB   *styledButton
 
@@ -100,11 +99,11 @@ type App struct {
 	chromium    *edge.Chromium
 
 	seconds   int
+	trimStop  chan struct{}
+	trimPage  *previewhost.Server
 	clipOn    bool
 	clipStart int
 	clipEnd   int
-	trimStop  chan struct{}
-	trimPage  *previewhost.Server
 
 	footer          uistate.Footer
 	lastPaintLog    time.Time
@@ -202,8 +201,6 @@ func (a *App) buildUI() error {
 	a.retrySB = a.makeButton("retry", iconRetry, styleSecondary, a.onRetry)
 	a.downloadSB = a.makeButton("download", iconDownload, stylePrimary, a.onDownload)
 	a.downloadSB.canClick = a.downloadEnabled
-	a.trimSB = a.makeButton("trim", iconScissors, styleSecondary, a.onTrim)
-	a.trimSB.canClick = a.trimEnabled
 	a.themeSB = a.makeButton(a.themeKey(), a.themeIcon(), styleGhost, a.onTheme)
 	a.bannerSB = a.makeButton("update.install", iconNone, stylePrimary, a.onBannerAction)
 	a.langSB = a.makeButton("lang.switch", iconGlobe, styleGhost, a.onLangToggle)
@@ -342,6 +339,8 @@ func (a *App) buildUI() error {
 					},
 				},
 			},
+			// The trim panel's host, hidden: its button is off the window until the panel is fixed
+			// (docs: 2026-12-31, walk laid this composite out at 0x0 and the page never showed).
 			Composite{
 				AssignTo:   &a.trimHost,
 				Visible:    false,
@@ -421,7 +420,6 @@ func (a *App) buildUI() error {
 				MaxSize:    Size{Height: btnH},
 				Children: []Widget{
 					HSpacer{},
-					chromeBtn(a.trimSB, btnTrimW),
 					chromeBtn(a.downloadSB, btnDownloadW),
 				},
 			},
@@ -562,7 +560,7 @@ func (a *App) wireChromeButtons() {
 		a.retrySB.backdrop = colorCard()
 		a.retrySB.wire()
 	}
-	for _, b := range []*styledButton{a.browseSB, a.downloadSB, a.trimSB, a.themeSB, a.revealSB, a.langSB} {
+	for _, b := range []*styledButton{a.browseSB, a.downloadSB, a.themeSB, a.revealSB, a.langSB} {
 		if b != nil {
 			b.backdrop = colorPage()
 			b.wire()
@@ -674,7 +672,7 @@ func (a *App) applyChromeTheme() {
 		a.extLabel.SetTextColor(colorMuted())
 	}
 	a.wireChromeButtons()
-	for _, b := range []*styledButton{a.pasteSB, a.browseSB, a.retrySB, a.downloadSB, a.trimSB, a.themeSB, a.revealSB, a.langSB} {
+	for _, b := range []*styledButton{a.pasteSB, a.browseSB, a.retrySB, a.downloadSB, a.themeSB, a.revealSB, a.langSB} {
 		if b != nil {
 			b.invalidate()
 		}
@@ -739,9 +737,6 @@ func (a *App) applyTranslations() {
 	a.browseSB.invalidate()
 	a.retrySB.invalidate()
 	a.downloadSB.invalidate()
-	if a.trimSB != nil {
-		a.trimSB.invalidate()
-	}
 	if a.themeSB != nil {
 		a.themeSB.key = a.themeKey()
 		a.themeSB.icon = a.themeIcon()
@@ -1412,9 +1407,6 @@ func (a *App) refreshActions() {
 	}
 
 	a.downloadSB.invalidate()
-	if a.trimSB != nil {
-		a.trimSB.invalidate()
-	}
 }
 
 func (a *App) currentFooter() uistate.Footer {
